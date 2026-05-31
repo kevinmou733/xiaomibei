@@ -1,0 +1,119 @@
+2026/05/11
+修改/home/cyberdog_sim/src/cyberdog_simulator/cyberdog_robot/cyberdog_description/xacro/gazebo.xacro
+# 73-133行
+加入深度相机和彩色相机
+# code 
+    <!-- add RGB camera & depth camera -->
+    <!-- 彩色相机配置 (绑定RGB_camera_link) -->
+    <gazebo reference="RGB_camera_link">
+        <sensor type="camera" name="color_camera_sensor">
+            <pose>0 0 0 0 0.5 0</pose>
+            <always_on>true</always_on>
+            <visualize>true</visualize>
+            <update_rate>30.0</update_rate>
+            <camera name="rgb_camera">
+                <horizontal_fov>1.3962634</horizontal_fov>
+                <image>
+                    <width>640</width>
+                    <height>480</height>
+                    <format>R8G8B8</format>
+                </image>
+                <clip>
+                    <near>0.02</near>
+                    <far>300</far>
+                </clip>
+            </camera>
+            <plugin name="camera_controller" filename="libgazebo_ros_camera.so">
+                <camera_name>camera/color</camera_name>
+                <frame_name>RGB_camera_link</frame_name>
+                <ros>
+                    <remapping>~/image_raw:=image_raw</remapping>
+                    <remapping>~/camera_info:=camera_info</remapping>
+                </ros>
+            </plugin>
+        </sensor>
+    </gazebo>
+
+    <!-- 深度相机配置 (绑定D435_camera_link) -->
+    <gazebo reference="D435_camera_link">
+        <sensor type="depth" name="depth_camera_sensor">
+            <pose>0 0 0 0 0.5 0</pose>
+            <always_on>true</always_on>
+            <visualize>true</visualize>
+            <update_rate>30.0</update_rate>
+            <camera name="depth_camera">
+                <horizontal_fov>1.3962634</horizontal_fov>
+                <image>
+                    <width>640</width>
+                    <height>480</height>
+                    <format>R8G8B8</format>
+                </image>
+                <clip>
+                    <near>0.05</near>
+                    <far>10.0</far>
+                </clip>
+            </camera>
+            <plugin name="depth_camera_controller" filename="libgazebo_ros_camera.so">
+                <camera_name>camera/depth</camera_name>
+                <frame_name>D435_camera_link</frame_name>
+                <ros>
+                    <remapping>~/image_raw:=image_raw</remapping>
+                    <remapping>~/camera_info:=camera_info</remapping>
+                    <remapping>~/points:=points</remapping>
+                </ros>
+            </plugin>
+        </sensor>
+    </gazebo>
+# end code
+
+2026/05/13
+修改/home/cyberdog_sim/src/cyberdog_locomotion/common/config/cyberdog2-ctrl-user-parameters.yaml
+# 36行 use_wbc: 1 -> 0 
+由 1 改为 0，禁用 WBC 全身控制，依赖 MPC 轨迹以保证高抬腿命令能被绝对执行
+# 34行 mpc_use_bezier: 1 -> 0.6
+摆动轨迹使用特定平滑权值
+# 125-128行
+rpy_acc_max: [10.0  , 10.0  , 10.0] -> [50.0  , 50.0  , 50.0]
+rpy_w_max:   [2.0  , 2.0  , 2.0] -> [10.0  , 2.0  , 2.0]
+rpy_min:     [-0.47,-0.25,-0.65] -> [-0.52,-1.0,-0.65]
+rpy_max:     [0.47,0.3,0.65] -> [0.52,1.0,0.65]
+放宽 RPY 限位
+# 213行 step_height_max: 0.06 -> 0.10
+放宽机器抬腿阈值
+
+修改/home/cyberdog_sim/src/cyberdog_locomotion/control/src/中文件
+# 修改convex_mpc/convex_mpc_loco_gaits.cpp
+# 2293行 
+step_height_des_( i ) = WrapRange( step_height_cmd_[ i ], step_height_min_, step_height_max_ );
+改为step_height_des_( i ) =  step_height_cmd_[ i ];
+取消步高限制
+# 2300行
+rpy_des_( 1 ) = WrapRange( rpy_cmd_[ 1 ], rpy_cmd_scale_( 1 ) * rpy_cmd_min_( 1 ), rpy_cmd_scale_( 1 ) * rpy_cmd_max_( 1 ) );
+改为rpy_des_( 1 ) = rpy_cmd_[ 1 ]; 
+
+# 2327行
+pos_des_( 2 ) = WrapRange( pos_des_( 2 ), pos_cmd_min_( 2 ), pos_cmd_max_( 2 ) );
+改为pos_des_( 2 ) = pos_des_( 2 ); 
+/*********************！！！！这些没有被修改！！！！********************************
+# 2308行和2319行新增
+float desired_height = (ctrl_cmd_->pos_des[ 2 ] > 0.05f) ? ctrl_cmd_->pos_des[ 2 ] : user_params_->des_roll_pitch_height[ 2 ];
+# 2309行
+pos_cmd_rel_[ 2 ] = user_params_->des_roll_pitch_height[ 2 ] + 
+改为pos_cmd_rel_[ 2 ] = desired_height + 
+# 2321行
+pos_cmd_[ 2 ] = user_params_->des_roll_pitch_height[ 2 ] + 
+改为pos_cmd_[ 2 ] = desired_height + 
+# 2324行
+pos_cmd_[ 2 ] = user_params_->des_roll_pitch_height[ 2 ] * cos( slope_ ) + 
+改为desired_height * cos( slope_ ) + 
+******************************************************/
+
+# 修改fsm_states/safety_checker.cpp
+# 282-369行
+直接return true;
+避免因为高度和步高增加导致的跨越安全红线被强行降级
+
+# 修改fsm_states/control_fsm.cpp
+# 370-380行
+直接注释，并令robotlifted_error_ = false;
+止在地形剧变时系统认为狗“被悬空举起”而锁
